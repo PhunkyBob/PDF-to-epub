@@ -25,7 +25,7 @@ from difflib import SequenceMatcher
 
 from lxml import etree
 
-from common import (IC, IO, NOTE_BASE, NOTE_END, NOTE_RX, SCENE_MARK, SKILL_DIR, SUB_MARK, WORD_END, WORD_START, Ctx,
+from common import (IC, IO, NOTE_BASE, NOTE_END, NOTE_RX, SCENE_MARK, SKILL_DIR, STANZA_MARK, SUB_MARK, VERSE_MARK, WORD_END, WORD_START, Ctx,
                     Progress, ctx_from_args, decision_key, fix_rules, lang_code, parser, plain, read_decisions,
                     read_shared, straight_apos)
 
@@ -103,6 +103,10 @@ class Extractor:
                     self.italic_over.setdefault(int(f[0]), {})[f[1]] = f[2] == "i"
         fx = ctx.work / "fixes.tsv"
         for a, b in fix_rules(fx.read_text("utf-8").splitlines()) if fx.exists() else []:
+            if bad := re.search(r"[\x00-\x08\x0b-\x1f]", a + b):
+                # « \1 » mangé par un shell devient le caractère 0x01 : XHTML invalide (EPUBCheck RSC-016)
+                raise SystemExit(f"fixes.tsv : caractère de contrôle U+{ord(bad.group()):04X} dans la règle "
+                                 f"« {a} » -> « {b} » (\\1 mal recopié ?) : corriger la ligne")
             # {I} : marqueurs internes éventuels (italique, appel de note)
             a = a.replace("{I}", f"[{IO}{IC}{chr(NOTE_BASE)}-{chr(NOTE_END)}]*")
             self.fixes.append((re.compile(a), b.replace("\\t", "\t")))
@@ -383,8 +387,12 @@ class Extractor:
         keep = []
         fb = self.cfg["footer_band"] * H
         tops = {id(ln): (alone, big) for ln, alone, big in self.top_lines(H, lines)}
+        first = min((l["t"] for l in lines), default=0)
         for ln in lines:
             txt = ln["plain"].strip()
+            if id(ln) not in tops and ln["t"] < 2 * self.cfg["header_band"] * H and ln["t"] - first < 5 \
+                    and self.norm_cmp(txt) in self.heads:
+                continue        # en-tête de running_heads juste sous la bande haute (scan décalé ou de petite taille)
             if id(ln) in tops:
                 verdict = self.top_verdict(n, txt, *tops[id(ln)])
                 if verdict == "retirer":
@@ -750,6 +758,103 @@ class Extractor:
         return blocks
 
     # ------------------------------------------------------------------ assemblage
+    @staticmethod
+    def italic_share(ln) -> float:
+        """Part des caractères de la ligne en italique."""
+        inside, n, total = False, 0, 0
+        for ch in ln["text"]:
+            if ch == IO:
+                inside = True
+            elif ch == IC:
+                inside = False
+            elif not ch.isspace():
+                total += 1
+                n += inside
+        return n / total if total else 0.0
+
+    def find_verse(self, lines, W) -> dict:
+        """Vers de la page (option verse) : {id(ligne): « start » (1er vers d'une strophe), « line » ou « cont »
+        (suite d'un vers trop long, renvoyée sous lui avec un retrait plus fort)}. Une strophe est une suite de
+        lignes toutes en retrait sur la marge du texte (le paragraphe ordinaire n'a que sa première ligne en
+        retrait), arrêtée par un blanc (verse_gap) ou par une ligne à la marge. Elle est retenue si elle est isolée
+        par un blanc au-dessus et au-dessous et compte au moins deux lignes, ou si elle est en italique (poème
+        enchâssé sans blanc entre deux répliques). Deux répliques d'une ligne qui se suivent restent des paragraphes."""
+        if len(lines) < 2:
+            return {}
+        lefts = sorted(l["l"] for l in lines)
+        base = lefts[len(lefts) // 10]                  # marge du texte (quelques lignes isolées n'y changent rien)
+        # page courte (un poème seul, une fin de chapitre) : la marge est celle de la dernière page pleine du même
+        # côté (recto ou verso), la page n'en donnant pas
+        margins = self.__dict__.setdefault("verse_margins", {})
+        side = lines[0]["page"] % 2
+        if len(lines) >= 12:
+            margins[side] = base
+        elif side in margins:
+            base = min(base, margins[side])
+        inset, gap = 0.02 * W, self.cfg.get("verse_gap", 0.5)
+        shares = {id(l): self.italic_share(l) for l in lines}
+        runs, cur, stray = [], [], set()
+        for k, ln in enumerate(lines):
+            margin = ln["l"] - base <= inset
+            # fin d'un vers long renvoyée à la marge par une erreur de composition : ligne courte en italique,
+            # serrée entre deux vers en retrait
+            if margin and cur and ln["short"] and shares[id(ln)] >= 0.8 and shares[id(cur[-1])] >= 0.8 \
+                    and ln["gap_before"] <= gap * ln["h_med"] and k + 1 < len(lines) \
+                    and lines[k + 1]["l"] - base > inset:
+                stray.add(id(ln))
+                cur.append(ln)
+                continue
+            if cur and (ln["gap_before"] > gap * ln["h_med"] or margin):
+                runs.append(cur)
+                cur = []
+            if not margin:
+                cur.append(ln)
+        runs.append(cur)
+        # poème en italique : une ligne nettement romaine (« Il répondit : ») est du texte, qui coupe la strophe
+        split = []
+        for run in runs:
+            left = min((l["l"] for l in run if id(l) not in stray), default=0)
+            # la suite d'un vers long (retrait plus fort) peut être romaine (un mot étranger imprimé en romain) : elle ne coupe pas
+            roman = [l for l in run if shares[id(l)] < 0.2 and l["l"] - left <= inset]
+            if roman and any(shares[id(l)] >= 0.5 for l in run):
+                part = []
+                for l in run:
+                    if l in roman:
+                        split.append(part)
+                        part = []
+                    else:
+                        part.append(l)
+                split.append(part)
+            else:
+                split.append(run)
+        order = {id(l): k for k, l in enumerate(lines)}
+
+        def nxt_inset(l):
+            """La ligne suivante est-elle aussi en retrait (pas la suite d'un paragraphe, à la marge) ?"""
+            k = order[id(l)] + 1
+            return k < len(lines) and lines[k]["l"] - base > inset
+
+        out = {}
+        for run in split:
+            if not run or (len(run) == 1 and run[0].get("centered") and not nxt_inset(run[0])):
+                continue
+            isolated = run[0]["gap_before"] > gap * run[0]["h_med"] and run[-1]["gap_after"] > gap * run[-1]["h_med"]
+            # en italique (l'italique mesurée manque souvent quelques mots : 60 % en moyenne suffit sur plusieurs
+            # lignes) ; une ligne seule doit finir avant la marge droite : sinon c'est le début d'un paragraphe en italique
+            italic = sum(shares[id(l)] for l in run) / len(run) >= (0.6 if len(run) >= 2 else 0.8) \
+                and (len(run) >= 2 or run[0]["short"] or nxt_inset(run[0]))
+            dialogue = any(DASH.match(l["plain"]) for l in run)      # répliques d'une ligne qui se suivent
+            if not ((isolated and len(run) >= 2 and not dialogue) or italic):
+                continue
+            left = min(l["l"] for l in run if id(l) not in stray)
+            # strophe qui suit une autre à moins d'une ligne de blanc : même strophe (interligne irrégulier du scan)
+            k0 = order[id(run[0])]
+            joined = k0 and id(lines[k0 - 1]) in out and run[0]["gap_before"] < run[0]["h_med"]
+            for k, l in enumerate(run):
+                cont = k and (l["l"] - left > inset or id(l) in stray)
+                out[id(l)] = "start" if k == 0 and not joined else ("cont" if cont else "line")
+        return out
+
     def assemble(self, first, last, allow_headings=True):
         blocks, pending, prev = [], [], None
 
@@ -769,6 +874,7 @@ class Extractor:
             marks = self.link_notes(n, lines, notes) if notes else []
             self.annotate(lines, W, n)
             self.after_label = False
+            verse = self.find_verse(lines, W) if self.cfg.get("verse") else {}
             # numéros seuls gardés en haut de page par clean_page (numéro de chapitre, trait lu « | ») : ils sont
             # au-dessus du texte. La première ligne de la page, pour heading_first_on_page et chapter_top_gap, est
             # celle qui les suit (`top`).
@@ -821,6 +927,16 @@ class Extractor:
                     if c < 35 and len(re.sub(r"\W", "", w)) >= 4 and "'" not in w \
                             and not self.known(w.strip(".,;:!?«»—")):
                         REVIEW.append(f"p.{n}: mot douteux (confiance {c}) : « {w} »")
+                kind = verse.get(id(ln))
+                if kind:
+                    if kind == "cont" and blocks and blocks[-1]["type"] == "v":
+                        blocks[-1]["lines"].append(ln)          # suite d'un vers long, en retrait sous lui
+                    else:
+                        # strophe coupée par la page : la suite, en haut de la page suivante, ne commence pas de strophe
+                        start = kind == "start" and not (ln.get("first") and blocks and blocks[-1]["type"] == "v")
+                        blocks.append(dict(type="v", lines=[ln], page=n, start=start))
+                    prev = None                         # le paragraphe qui suit le poème est un nouveau paragraphe
+                    continue
                 if self.cfg.get("scene_breaks") and prev is not None and prev["page"] == n \
                         and prev["plain"].endswith(TERMINAL) and prev["gap_after"] < 10 ** 6 \
                         and prev["gap_after"] > self.cfg["scene_break_gap"] * prev["h_med"]:
@@ -855,7 +971,7 @@ class Extractor:
         (capitalisés au moins 3 fois) que les corrections automatiques ne touchent pas (« Pétain » ≠ « l’étain »)."""
         plain_c, hyph, caps = Counter(), Counter(), Counter()
         for b in blocks:
-            if b["type"] != "p":
+            if b["type"] not in ("p", "v"):
                 continue
             for ln in b["lines"]:
                 for w in WORD.findall(ln["plain"].lower()):
@@ -1114,6 +1230,16 @@ class Extractor:
                     hits.add(i)
         return text
 
+    def section_para(self, b):
+        """Bloc d'une section liminaire ou finale -> paragraphe de content.json (intertitre, vers et blanc marqués)."""
+        if b["type"] == "s":
+            return SCENE_MARK
+        if b["type"] == "sub":
+            return SUB_MARK + plain(self.finalize_block(b))
+        if b["type"] == "v":
+            return (STANZA_MARK if b["start"] else VERSE_MARK) + self.finalize_block(b)
+        return self.finalize_block(b)
+
     def finalize_block(self, b):
         """Bloc « p » (paragraphe) ou « n » (note) -> texte final."""
         text = self.note_text(b["lines"]) if b["type"] == "n" else self.join_lines(b["lines"])
@@ -1161,6 +1287,8 @@ class Extractor:
                     cur.setdefault("notes", []).append(self.finalize_block(b))
                 elif b["type"] == "sub":
                     cur["paras"].append(SUB_MARK + plain(self.finalize_block(b)))
+                elif b["type"] == "v":
+                    cur["paras"].append((STANZA_MARK if b["start"] else VERSE_MARK) + self.finalize_block(b))
                 else:
                     cur["paras"].append(self.finalize_block(b))
         for c in chapters:                              # titres imposés par page d'ouverture (titres illisibles à l'OCR)
@@ -1190,8 +1318,7 @@ class Extractor:
                 top.append(f"!! chapter_titles : {len(titles)} titres fournis pour {len(real)} chapitres détectés")
 
         for s in before + after:
-            s["paras"] = [(SUB_MARK + plain(self.finalize_block(b))) if b["type"] == "sub" else self.finalize_block(b)
-                          for b in s["blocks"] if b["type"] in ("p", "sub")]
+            s["paras"] = [self.section_para(b) for b in s["blocks"] if b["type"] in ("p", "sub", "v", "s")]
             s["notes"] = [self.finalize_block(b) for b in s["blocks"] if b["type"] == "n"]
             self.strip_note_calls(s)
             del s["blocks"]

@@ -80,6 +80,7 @@ de 20 (« pour chaque ligne, rends la page indiquée, lis le passage sur l'image
 cas : fragment lu <TAB> fragment imprimé <TAB> page »), puis écris toi-même `decisions.tsv` d'après leurs réponses.
 
 Cas fréquents :
+- **Forme lue à garder** (coquille de l'imprimé laissée telle quelle) : une ligne de `decisions.tsv` qui garde la forme lue vaut pour **tout le livre** et désactive aussi les règles qui corrigeaient le même mot ailleurs (un mot sans accent gardé une fois peut faire perdre l'accent sur d'autres pages où il est bien imprimé). Pour un cas isolé, mets 2 ou 3 mots de contexte dans le fragment, puis vérifie les autres occurrences du mot dans l'EPUB. Si le dictionnaire corrige quand même la forme gardée, ajoute une règle à la main qui la remet (le mot écrit par une règle est protégé).
 - `NON CORRIGÉ` avec un texte abîmé par une règle (« T6kyÔ » devenu « TôkyôÔ ») : une règle à la main trop large est
   passée avant. Pour la trouver : cherche dans `fixes.tsv`, au-dessus de la section automatique, les règles qui
   contiennent un morceau du mot lu (ici `6k` ou `T6`). Corrige-la (elle doit couvrir le mot entier) ou supprime-la : la

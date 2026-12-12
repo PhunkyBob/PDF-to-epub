@@ -14,6 +14,8 @@ symptôme dans `review.txt`, la cause et l'option de `book.json` qui le résout 
 | Titres en police script ou ornés, lus « Lc départ », « Fmju » ou absents | OCR impuissant sur la fonte | Relever les titres sur les images (sous-agent Haiku « lettrines »), puis `chapter_titles_by_page`, `chapter_starts` pour un chapitre manquant, `chapter_numbers: none` |
 | Faux chapitres résiduels, doublons, pages d'illustrations qui ouvrent un chapitre | Planches, hors-texte | `pages.skip` pour les planches ; sinon un script `post_extract` qui fusionne dans `content.json` |
 | Intertitre collé au début du paragraphe suivant (« Le départ Il faisait nuit… »), ou intertitres absents | Intertitres à la taille du texte, centrés entre deux blancs | `subheadings: true` (rendus en intertitres, hors table des matières) ; si des formules ou vers centrés sont pris pour des intertitres, monter `subheading_gap_before` |
+| Poèmes fondus dans la prose, ou vers recollés en un seul paragraphe (« … sous la lune, Le vent se lève … ») | Vers en retrait, souvent en italique, isolés par un blanc | `verse: true` ; si deux strophes d'un poème sont séparées par erreur ou si un paragraphe est pris pour un poème, ajuster `verse_gap` |
+| Lignes vides de l'imprimé absentes (changement de journée, d'épisode) | Blanc vertical entre deux paragraphes | `scene_breaks: true` et `scene_break_style: "blanc"` (ou `asterisques` si le livre imprime un ornement) |
 | « Prologue » traité comme texte avant le chapitre 1 | Chapitre 0 | `prologue_title` ; la numérotation ignore le chapitre 0 |
 
 ## Texte
@@ -30,6 +32,8 @@ symptôme dans `review.txt`, la cause et l'option de `book.json` qui le résout 
 - **Appels de note** collés aux mots (`Paris’`, `Rome’`) ou notes restées dans le texte : monter
   `footnote_max_size_ratio` (1.0 pour les petits corps proches du texte), `note_call_bare_number` si l'appel est
   « 12 Texte ». Les appels ne sont pas liés à leur note.
+- **Notes regroupées à la fin de chaque partie** (une page de notes après chaque récit ou chaque partie, appels en exposant mal lus en `’`, `”`, `*`, `®`, `?`) : `footnotes` ne les voit pas (ce ne sont pas des notes de bas de page). Mettre chaque page de notes en chapitre (`chapter_starts` + `chapter_titles_by_page`) et écrire un script `post_extract` qui rattache chaque note à la partie qui précède, efface le signe parasite lu à la place de l'exposant et place l'appel d'après un fichier d'emplacements relevés sur l'image (sous-agent « notes », prompt E). Le relevé donne « numéro, page, contexte » ; un numéro de note collé dans le texte de la note précédente (« … fin de note. 5. Début de la suivante », le 5 lu « S ») se détache dans le script.
+- **En-tête courant de section liminaire non retiré** (le titre de la préface ou de l'introduction rappelé en haut de chaque page) : la ligne tombe juste sous `header_band` sur un scan décalé. Mettre le titre dans `running_heads` : une ligne qui lui est identique en tête de page est retirée jusqu'à deux fois la hauteur de la bande.
 - **Caractères non latins** (grec, idéogrammes, tableaux phonétiques) : perdus ou bruités. Ne jamais laisser un
   sous-agent « restituer » des idéogrammes : ils les inventent. Les lister dans le rapport de relecture.
 

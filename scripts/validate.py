@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from common import IC, IO, NOTE_RX, SUB_MARK, Ctx, Progress, ctx_from_args, parser, plain
+from common import IC, IO, NOTE_RX, STANZA_MARK, SUB_MARK, VERSE_MARK, Ctx, Progress, ctx_from_args, parser, plain
 
 
 def qa(ctx: Ctx) -> list[str]:
@@ -46,7 +46,8 @@ def qa(ctx: Ctx) -> list[str]:
                 issues.append(f"[{name}] §{i + 1} paragraphe très long ({len(t)} car.) : coupures manquées ?")
             if i + 1 < len(paras):
                 nxt = plain(paras[i + 1])
-                if not re.search(r"[.!?…»:;)\]”\"’—]$", t) and nxt[:1].islower() and not p.startswith(SUB_MARK):
+                if not re.search(r"[.!?…»:;)\]”\"’—]$", t) and nxt[:1].islower() and not p.startswith(SUB_MARK) \
+                        and not paras[i + 1].startswith((STANZA_MARK, VERSE_MARK)):
                     issues.append(f"[{name}] §{i + 1}-{i + 2} paragraphe coupé en milieu de phrase ? "
                                   f"« …{t[-30:]} | {nxt[:30]}… »")
     for sec in d["front"] + d["chapters"] + d.get("back", []):

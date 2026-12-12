@@ -71,6 +71,9 @@ DEFAULTS: dict = {
     "accent_capitals": True,         # français : « A », « Etait », « Ecole » imprimés sans accent -> « À », « Était », « École »
     "scene_breaks": False,           # blanc vertical entre deux paragraphes -> séparateur « * * * »
     "scene_break_gap": 0.9,          # seuil du blanc, en hauteurs de ligne
+    "scene_break_style": "asterisques",  # rendu du blanc de scène : « asterisques » (* * *) ou « blanc » (ligne vide, comme l'imprimé)
+    "verse": False,                  # poèmes : lignes en retrait isolées par un blanc -> vers gardés ligne à ligne, strophe détachée
+    "verse_gap": 0.5,                # blanc qui isole un poème du texte (et sépare deux strophes), en hauteurs de ligne
     "subheadings": False,            # intertitres à la taille du texte : ligne courte centrée entre deux blancs
     "subheading_gap_before": 2.0,    # blanc minimal au-dessus de l'intertitre (en corps de texte)
     "subheading_gap_after": 1.2,     # blanc minimal au-dessous
@@ -85,6 +88,7 @@ DEFAULTS: dict = {
 IO, IC = "", ""   # marqueurs internes début / fin d'italique (content.json)
 SCENE_MARK = "* * *"          # paragraphe séparateur de scène (rendu en <p class="scene">)
 SUB_MARK = ""           # préfixe d'un paragraphe qui est un intertitre (rendu en <h2 class="intertitre">)
+STANZA_MARK, VERSE_MARK = "", ""   # préfixe d'un vers : premier vers d'une strophe / vers suivant
 
 
 # appels de note : un caractère de la zone privée par note, posé derrière le mot appelé (et en tête du texte de la note)
@@ -93,8 +97,9 @@ NOTE_RX = re.compile(f"[{chr(NOTE_BASE)}-{chr(NOTE_END)}]")
 
 
 def plain(s: str) -> str:
-    """Texte sans les marqueurs internes (italique, intertitre, appels de note)."""
-    return NOTE_RX.sub("", s.replace(IO, "").replace(IC, "").replace(SUB_MARK, ""))
+    """Texte sans les marqueurs internes (italique, intertitre, vers, appels de note)."""
+    return NOTE_RX.sub("", s.replace(IO, "").replace(IC, "").replace(SUB_MARK, "")
+                       .replace(STANZA_MARK, "").replace(VERSE_MARK, ""))
 
 
 def deep_merge(base: dict, over: dict) -> dict:

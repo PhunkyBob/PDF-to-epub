@@ -23,7 +23,7 @@ import re
 import zipfile
 from xml.sax.saxutils import escape
 
-from common import IC, IO, NOTE_RX, SCENE_MARK, SUB_MARK, Ctx, Progress, ctx_from_args, parser, plain
+from common import IC, IO, NOTE_RX, SCENE_MARK, STANZA_MARK, SUB_MARK, VERSE_MARK, Ctx, Progress, ctx_from_args, parser, plain
 
 NS = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"'
 # types de section qui ont un rôle DPUB-ARIA « doc-<type> »
@@ -52,6 +52,10 @@ h1 + p, h2 + p, .sans-retrait { text-indent: 0; }
 p.italique { font-style: italic; }
 p.scene { text-align: center; text-indent: 0; margin: 1em 0; }
 p.scene + p { text-indent: 0; }
+hr.blanc { border: 0; height: 1.45em; margin: 0; }
+div.poeme { margin: 1em 0 1em 1.5em; text-align: left; }
+div.poeme p { text-indent: -1.5em; padding-left: 1.5em; }   /* vers trop long : la suite en retrait sous lui */
+div.poeme p.italique { font-style: italic; }
 h2.intertitre { font-size: 1.05em; font-weight: bold; margin: 1.6em 0 .8em; }
 p.italique em { font-style: normal; }
 p.signature { text-align: right; text-indent: 0; margin-top: 1.5em; }
@@ -99,6 +103,7 @@ def roman(n):
 
 CALLS: dict[str, str] = {}     # marqueur d'appel de note -> balisage (rempli par Builder.number_notes)
 ABBREV = re.compile(r"\bM(lle|me|gr)\b|\b1(er|re)\b")
+SCENE_BLANK = [False]          # blanc de scène rendu par une ligne vide (option scene_break_style « blanc »)
 SUPERSCRIPTS = [False]         # exposants des abréviations françaises (option superscript_abbrevs)
 
 
@@ -116,7 +121,9 @@ def inline(text):
 
 def para(text):
     if text == SCENE_MARK:
-        return f'<p class="scene">{SCENE_MARK}</p>'
+        return '<hr class="blanc"/>' if SCENE_BLANK[0] else f'<p class="scene">{SCENE_MARK}</p>'
+    if text[:1] in (STANZA_MARK, VERSE_MARK):          # vers : le groupement en strophes se fait dans paragraphs()
+        text = text[1:]
     if text.startswith(SUB_MARK):
         return f'<h2 class="intertitre">{inline(text[1:])}</h2>'
     if text.startswith(IO) and text.endswith(IC) and text.count(IO) == 1:
@@ -141,6 +148,7 @@ class Builder:
         self.lang = self.cfg["language"]
         self.L = LABELS.get(self.lang.split("-")[0], LABELS["en"])
         self.files, self.manifest, self.spine, self.nav = {}, [], [], []
+        SCENE_BLANK[0] = self.cfg.get("scene_break_style") == "blanc"
         self.level = 0                 # niveau des entrées de la table des matières : 1 à l'intérieur d'une partie
 
     def xhtml(self, title, body, body_attr="", css="../css/style.css"):
@@ -267,10 +275,22 @@ class Builder:
         figures: dict[int, list] = {}
         for f in sec.get("figures") or []:
             figures.setdefault(min(f["after"], last), []).append(self.figure(f))
-        out = []
+        out, stanza = [], False
         for i, p in enumerate(sec["paras"]):
+            verse = p[:1] in (STANZA_MARK, VERSE_MARK)
+            if stanza and (not verse or p[0] == STANZA_MARK):
+                out.append("</div>")                    # fin de strophe
+                stanza = False
+            if verse and not stanza:
+                out.append('<div class="poeme">')
+                stanza = True
             out.append(render(i, p))
+            if figures.get(i) and stanza:
+                out.append("</div>")
+                stanza = False
             out += figures.get(i, [])
+        if stanza:
+            out.append("</div>")
         return "\n".join(out)
 
     def figure(self, f):

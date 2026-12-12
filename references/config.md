@@ -69,6 +69,9 @@ achevé d'imprimer, 4e de couverture) sont simplement ignorées.
 | `superscript_abbrevs` | false | français : `Mlle`, `Mme`, `Mgr`, `1er`, `1re` affichés avec leur exposant. À activer seulement si le livre les imprime ainsi |
 | `subheadings` | false | intertitres internes aux chapitres, à la taille du texte (souvent en gras ou dans une autre police) : une ligne courte, centrée, qui contient un vrai mot et se trouve entre deux blancs nets devient un intertitre (`<h2 class="intertitre">`, sans entrée dans la table des matières). Sans cette option, l'intertitre est collé au paragraphe suivant (« Le départ Il faisait nuit… ») |
 | `subheading_gap_before`, `subheading_gap_after` | 2.0, 1.2 | blancs minimaux au-dessus / au-dessous de l'intertitre, en corps de texte ; les monter si des formules ou des vers centrés sont pris pour des intertitres |
+| `scene_breaks` | false | blanc vertical entre deux paragraphes (changement de scène, de journée, d'entrée de journal) gardé dans l'EPUB ; seuil : `scene_break_gap` (0.9 hauteur de ligne). Un blanc qui tombe en bas ou en haut de page n'est pas vu |
+| `scene_break_style` | `asterisques` | rendu de ce blanc : `asterisques` (« * * * » centré) ou `blanc` (une ligne vide, comme l'imprimé) |
+| `verse` | false | poèmes enchâssés dans la prose : chaque vers reste une ligne, la strophe forme un bloc détaché (marges au-dessus et au-dessous, retrait), un vers trop long renvoyé à la ligne est recollé. Repère une suite de lignes toutes en retrait, isolée par un blanc (`verse_gap`, 0.5 hauteur de ligne) ou en italique ; une ligne romaine au milieu d'un poème en italique (« Il répondit : ») reste du texte. À vérifier avec `apercu.py` (vers préfixés par `>`) |
 | `chapter_titles` | — | liste de titres pour remplacer ceux détectés (même nombre que les chapitres) |
 | `chapter_numbers` | `roman` | numérotation affichée : `roman`, `arabic`, `none` |
 | `nbsp_before_high_punct` | true | espace insécable avant `: ; ! ?` (français) |
@@ -127,3 +130,5 @@ typographie, puis sur le texte final (celui d'`apercu.py`). Dans la regex, `{I}`
 est absente du texte brut et insécable dans le texte final : écrire `\s*`. Les mots écrits par un remplacement sont
 protégés des corrections automatiques (dictionnaire, accents). Tes règles vont **au-dessus** de la ligne
 `# >>> RÈGLES AUTOMATIQUES` : la section en dessous est réécrite par `propositions_vers_regles.py --appliquer`.
+Écrire le fichier avec un éditeur ou en Python, pas par un heredoc shell : un `\1` mal échappé devient le
+caractère 0x01, et l'extraction refuse alors la règle (sinon XHTML invalide, EPUBCheck RSC-016).

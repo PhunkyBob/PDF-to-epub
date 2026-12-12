@@ -50,7 +50,8 @@ def main():
         elif b["type"] == "s":
             items.append((b["page"], "", SCENE_MARK))
         else:
-            key, prefix = ("notes", "[note] ") if b["type"] == "n" else ("paras", "### " if b["type"] == "sub" else "")
+            key, prefix = ("notes", "[note] ") if b["type"] == "n" else \
+                ("paras", {"sub": "### ", "v": "> " + ("" if b.get("start") else "  ")}.get(b["type"], ""))
             sec[key].append(ex.finalize_block(b))
             items.append((b["page"], prefix, (key, len(sec[key]) - 1)))
     ex.strip_note_calls(sec)                       # comme l'extraction complète
