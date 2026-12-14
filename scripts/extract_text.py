@@ -810,12 +810,21 @@ class Extractor:
             if not margin:
                 cur.append(ln)
         runs.append(cur)
+        order = {id(l): k for k, l in enumerate(lines)}
+
+        def nxt_inset(l):
+            """La ligne suivante est-elle aussi en retrait (pas la suite d'un paragraphe, à la marge) ?"""
+            k = order[id(l)] + 1
+            return k < len(lines) and lines[k]["l"] - base > inset
+
         # poème en italique : une ligne nettement romaine (« Il répondit : ») est du texte, qui coupe la strophe
         split = []
         for run in runs:
             left = min((l["l"] for l in run if id(l) not in stray), default=0)
             # la suite d'un vers long (retrait plus fort) peut être romaine (un mot étranger imprimé en romain) : elle ne coupe pas
-            roman = [l for l in run if shares[id(l)] < 0.2 and l["l"] - left <= inset]
+            # un vers dont l'italique n'a pas été mesurée (virgule finale, autre vers en retrait dessous) ne coupe pas non plus
+            roman = [l for l in run if shares[id(l)] < 0.2 and l["l"] - left <= inset
+                     and not (l["plain"].rstrip().endswith((",", ";")) and nxt_inset(l))]
             if roman and any(shares[id(l)] >= 0.5 for l in run):
                 part = []
                 for l in run:
@@ -827,14 +836,7 @@ class Extractor:
                 split.append(part)
             else:
                 split.append(run)
-        order = {id(l): k for k, l in enumerate(lines)}
-
-        def nxt_inset(l):
-            """La ligne suivante est-elle aussi en retrait (pas la suite d'un paragraphe, à la marge) ?"""
-            k = order[id(l)] + 1
-            return k < len(lines) and lines[k]["l"] - base > inset
-
-        out = {}
+        out, last_left = {}, 0
         for run in split:
             if not run or (len(run) == 1 and run[0].get("centered") and not nxt_inset(run[0])):
                 continue
@@ -843,6 +845,9 @@ class Extractor:
             # lignes) ; une ligne seule doit finir avant la marge droite : sinon c'est le début d'un paragraphe en italique
             italic = sum(shares[id(l)] for l in run) / len(run) >= (0.6 if len(run) >= 2 else 0.8) \
                 and (len(run) >= 2 or run[0]["short"] or nxt_inset(run[0]))
+            # ou un vers sûr et, pour les autres, une fin de vers (virgule) à défaut d'italique mesurée
+            italic = italic or (any(shares[id(l)] >= 0.8 for l in run) and all(
+                shares[id(l)] >= 0.6 or l["plain"].rstrip().endswith((",", ";")) for l in run))
             dialogue = any(DASH.match(l["plain"]) for l in run)      # répliques d'une ligne qui se suivent
             if not ((isolated and len(run) >= 2 and not dialogue) or italic):
                 continue
@@ -850,10 +855,44 @@ class Extractor:
             # strophe qui suit une autre à moins d'une ligne de blanc : même strophe (interligne irrégulier du scan)
             k0 = order[id(run[0])]
             joined = k0 and id(lines[k0 - 1]) in out and run[0]["gap_before"] < run[0]["h_med"]
+            if joined:                                  # la marge des vers est celle du début de la strophe
+                left = min(left, last_left)
+            last_left = left
             for k, l in enumerate(run):
-                cont = k and (l["l"] - left > inset or id(l) in stray)
+                cont = (k or joined) and (l["l"] - left > inset or id(l) in stray)
                 out[id(l)] = "start" if k == 0 and not joined else ("cont" if cont else "line")
         return out
+
+    def uniform_verse(self, blocks):
+        """Un poème est imprimé d'un seul tenant en italique ou en romain, alors que l'italique est mesurée mot à mot
+        (« Je possède sept bonnes jarres » en italique, « à vin et » en romain). La strophe dont une part suffisante est
+        mesurée en italique y passe en entier. Un mot inconnu mesuré en romain est signalé : un mot étranger peut être
+        imprimé en romain dans un vers en italique."""
+        k = 0
+        while k < len(blocks):
+            if blocks[k]["type"] != "v":
+                k += 1
+                continue
+            j = k + 1
+            while j < len(blocks) and blocks[j]["type"] == "v" and not blocks[j]["start"]:
+                j += 1
+            lines = [ln for b in blocks[k:j] for ln in b["lines"]]
+            size = [len(ln["plain"]) for ln in lines]
+            share = sum(self.italic_share(ln) * n for ln, n in zip(lines, size)) / (sum(size) or 1)
+            if share >= 0.4:
+                cut = False
+                for b in blocks[k:j]:
+                    for ln in b["lines"]:
+                        for w, flag in list(zip(ln["words"], ln["wflags"]))[cut:]:
+                            core = w.strip(".,;:!?«»—*°")
+                            if not flag and len(core) > 3 and core.isalpha() and core.islower() and not self.known(core):
+                                REVIEW.append(f"p.{b['page']}: mot en romain dans un vers en italique ? (mis en italique) : « {core} »")
+                        cut = ln["plain"].endswith("-")         # la ligne suivante commence par une fin de mot coupé
+                        ln["text"] = IO + plain(ln["text"]) + IC
+            elif share > 0.1:
+                REVIEW.append(f"p.{blocks[k]['page']}: poème à l'italique douteuse (part mesurée {share:.0%}) : "
+                              f"« {lines[0]['plain'][:50]} »")
+            k = j
 
     def assemble(self, first, last, allow_headings=True):
         blocks, pending, prev = [], [], None
@@ -959,6 +998,7 @@ class Extractor:
                 prev = ln
             # les notes ne coupent pas le fil du texte : mises en attente jusqu'au prochain titre
             pending.extend(dict(type="n", lines=g, page=n, mark=m) for g, m in zip(notes, marks))
+        self.uniform_verse(blocks)
         return blocks + pending
 
     # ------------------------------------------------------------------ césures
@@ -1021,7 +1061,7 @@ class Extractor:
         """Accentue les capitales que le livre imprime sans accent (option accent_capitals) : « A » préposition en
         tête de phrase (le verbe y prend un trait d'union : « A-t-il »), et le mot à capitale initiale qui n'existe
         qu'accentué (« Etait », « Ecole »). « Edo », nom propre sans forme accentuée connue, ne change pas."""
-        text = re.sub(rf"(^|[.!?…:»]\s+|[—–«]\s*)([{IO}]?)A(?=\s+[^\W\d_])", r"\1\2À", text)
+        text = re.sub(rf"(^|[.!?…:»]\s+|[—–«]\s*)([{IO}]?)A(?=\s+[{IO}{IC}]?[^\W\d_])", r"\1\2À", text)
         if self.lexicon is None:
             return text
 
@@ -1144,12 +1184,23 @@ class Extractor:
             if self.cfg["nbsp_before_high_punct"]:
                 t = re.sub(r"(?<!^)\s*([:;!?])", NB + r"\1", t)
                 t = t.replace(NB + "!" + NB + "!", NB + "!!").replace(NB + "?" + NB + "!", NB + "?!")
-            t = re.sub(r"^([" + IO + r"]?)[-–—]\s*", r"\1—" + NB, t)
+            t = re.sub(r"^([" + IO + r"]?)(?:[-–—]\s*)+", r"\1—" + NB, t)      # « —— Décidez » : un seul tiret
             t = re.sub(r"(\w)—(?=\w)", r"\1 — ", t)
             t = re.sub(r"\s+—\s+", " — ", t)
         else:
             t = re.sub(r"\s+([:;!?])", r"\1", t)
         return t.strip()
+
+    @staticmethod
+    def fix_marks(t):
+        """Signes que le français imprimé n'emploie pas, lus à la place d'un autre (ou d'une tache)."""
+        t = t.replace("{", "[").replace("}", "]")                           # « {Ici Murasaki … elle.] »
+        t = re.sub(r"\bŸ\b", "Y", t)                                       # « Ÿ étaient brodées »
+        t = re.sub(r"\b[tlI](?=\d{3}\b)", "1", t)                          # année : « t005 », « l005 »
+        t = re.sub(r"(^|\s)\|\s?(?=['’][^\W\d_])", r"\1l", t)             # « à | ’appel » -> « à l’appel »
+        if not re.search(r"‘[^‘]*[^\W\d_][.,;!?…]?['’](?![^\W\d_])", t):  # vrais guillemets simples ‘…’ : gardés
+            t = re.sub(rf"(^|[\s«(—])([{IO}]?)‘(?=[{IO}]?[^\W\d_])", r"\1\2", t)      # tache : « devait ‘parfois »
+        return t
 
     def fix_stray_hyphens(self, text):
         """Césure restée dans le texte : « mon- tagnes », « choi- “sies » (guillemet parasite à la place d'un
@@ -1183,6 +1234,8 @@ class Extractor:
         raw_hits: set[int] = set()                      # règles appliquées au texte brut de ce paragraphe
         text = self.apply_fixes(text, page, self.fixes, hits=raw_hits)
         text = self.fix_stray_hyphens(text)
+        if self.fr:
+            text = self.fix_marks(text)
         if self.fr:                                     # « Il » lu « I ! » : « I ! paraît », « I! les contemplait »
             text = re.sub(rf"(^|[—«.!?…] |^— ?)I ?!(?=\s+[{IO}]?[a-zà-ÿ])", r"\1Il", text)
         text = self.autofix_words(text)

@@ -15,6 +15,7 @@ symptôme dans `review.txt`, la cause et l'option de `book.json` qui le résout 
 | Faux chapitres résiduels, doublons, pages d'illustrations qui ouvrent un chapitre | Planches, hors-texte | `pages.skip` pour les planches ; sinon un script `post_extract` qui fusionne dans `content.json` |
 | Intertitre collé au début du paragraphe suivant (« Le départ Il faisait nuit… »), ou intertitres absents | Intertitres à la taille du texte, centrés entre deux blancs | `subheadings: true` (rendus en intertitres, hors table des matières) ; si des formules ou vers centrés sont pris pour des intertitres, monter `subheading_gap_before` |
 | Poèmes fondus dans la prose, ou vers recollés en un seul paragraphe (« … sous la lune, Le vent se lève … ») | Vers en retrait, souvent en italique, isolés par un blanc | `verse: true` ; si deux strophes d'un poème sont séparées par erreur ou si un paragraphe est pris pour un poème, ajuster `verse_gap` |
+| Mots imprimés l'un sous l'autre derrière une grande accolade | Le caractère n'existe pas à cette hauteur, l'OCR sépare les lignes | dans un script `post_extract`, écrire `{l’amour\|l’amertume}` (barre simple) dans le paragraphe : `build_epub.py` dessine l'accolade |
 | Lignes vides de l'imprimé absentes (changement de journée, d'épisode) | Blanc vertical entre deux paragraphes | `scene_breaks: true` et `scene_break_style: "blanc"` (ou `asterisques` si le livre imprime un ornement) |
 | « Prologue » traité comme texte avant le chapitre 1 | Chapitre 0 | `prologue_title` ; la numérotation ignore le chapitre 0 |
 

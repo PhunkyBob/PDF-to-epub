@@ -281,6 +281,8 @@ complète, dis-le clairement : ne présente pas l'EPUB comme relu.
   sinon signalées. Résultat en cache (`page-NNN.lost.json`) ; pour un livre déjà passé par l'OCR, lancer ce script seul.
 - **lots_ponctuation.py** : planches des points placés devant un nom propre, à juger sur l'image (prompt G). Chaque
   verdict « virgule » ou « suspension » devient une règle limitée à son endroit (`propositions_vers_regles.py`).
+- **suspensions.py** : points de suspension lus comme un point (« couche… Nuit » → « couche. Nuit »), comptés sur l'image.
+  À lancer avant la relecture ; les cas de `build/relecture/suspensions.txt` absents du texte se corrigent par `fixes.tsv`.
 - **italiques.py** : cale la fenêtre d'inclinaison sur l'italique réelle du livre, classe les mots en sûrs et
   douteux, et prépare les planches des douteux. Les verdicts de `WORK/italiques.tsv` l'emportent sur la mesure.
 - **illustrations.py** : repère l'encre hors des mots lus (pages `skip` comprises), recadre les images (gris, fond blanchi) et les

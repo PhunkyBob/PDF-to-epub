@@ -56,6 +56,9 @@ hr.blanc { border: 0; height: 1.45em; margin: 0; }
 div.poeme { margin: 1em 0 1em 1.5em; text-align: left; }
 div.poeme p { text-indent: -1.5em; padding-left: 1.5em; }   /* vers trop long : la suite en retrait sous lui */
 div.poeme p.italique { font-style: italic; }
+span.accolade, span.accolade > span { display: inline-block; vertical-align: middle; text-indent: 0; }
+span.accolade > span > span { display: block; }
+span.accolade svg { display: inline-block; vertical-align: middle; height: 2.9em; width: .6em; margin: 0 .3em; }
 h2.intertitre { font-size: 1.05em; font-weight: bold; margin: 1.6em 0 .8em; }
 p.italique em { font-style: normal; }
 p.signature { text-align: right; text-indent: 0; margin-top: 1.5em; }
@@ -114,9 +117,21 @@ def finish(html):
     return NOTE_RX.sub(lambda m: CALLS.get(m[0], ""), html)
 
 
+BRACE = re.compile(r"\{([^{}|]+(?:\|[^{}|]+)+)\}")
+
+
+def brace(m):
+    """« {l’amour|l’amertume} » : mots imprimés l'un sous l'autre derrière une grande accolade (dessinée : le caractère
+    n'existe pas à cette hauteur). L'espace entre les mots garde le texte lisible sans feuille de style."""
+    return ('<span class="accolade"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 60" aria-hidden="true">'
+            '<path d="M11 1C5 1 6 6 6 12V22C6 27 5 30 1 30C5 30 6 33 6 38V48C6 54 5 59 11 59" fill="none" '
+            'stroke="currentColor" stroke-width="1.2"/></svg><span>'
+            + " ".join(f"<span>{x.strip()}</span>" for x in m[1].split("|")) + "</span></span>")
+
+
 def inline(text):
-    """Échappement XML + italique, appels de note, exposants."""
-    return finish(escape(text).replace(IO, "<em>").replace(IC, "</em>"))
+    """Échappement XML + italique, appels de note, exposants, accolades."""
+    return BRACE.sub(brace, finish(escape(text).replace(IO, "<em>").replace(IC, "</em>")))
 
 
 def para(text):
@@ -127,7 +142,7 @@ def para(text):
     if text.startswith(SUB_MARK):
         return f'<h2 class="intertitre">{inline(text[1:])}</h2>'
     if text.startswith(IO) and text.endswith(IC) and text.count(IO) == 1:
-        return f'<p class="italique">{finish(escape(text[1:-1]))}</p>'
+        return f'<p class="italique">{inline(text[1:-1])}</p>'
     return f"<p>{inline(text)}</p>"
 
 
@@ -168,6 +183,8 @@ class Builder:
 
     def add(self, id_, href, data, mtype="application/xhtml+xml", props="", spine=True, nav=None):
         self.files["OEBPS/" + href] = data
+        if b"<svg" in data:                            # propriété exigée par EPUB 3
+            props = f"{props} svg".strip()
         self.manifest.append((id_, href, mtype, props))
         if spine:
             self.spine.append(id_)
